@@ -22,3 +22,48 @@ jobs:
 
       - name: Check wrapper script syntax
         run: bash -n scripts/browser-profile-wrapper.sh
+
+      - name: Test wrapper fail-closed behavior with mock CLI
+        run: |
+          TMPDIR="$(mktemp -d)"
+          trap 'rm -rf "$TMPDIR"' EXIT
+          cat > "$TMPDIR/mock-cli" <<'MOCK'
+          #!/usr/bin/env python3
+          import json, os, sys
+          sel = os.environ.get("TABBIT_PLAYWRIGHT_INSTANCE", "")
+          cmd = sys.argv[1] if len(sys.argv) > 1 else ""
+          if cmd == "diagnose":
+              if not sel:
+                  print(json.dumps({"ok": True, "selector": "0123456789ABCDEF@Default", "profile": "Default", "profiles": ["Default", "AI"]}))
+              elif sel.endswith("@AI"):
+                  print(json.dumps({"ok": True, "selector": sel, "profile": "AI", "profiles": ["Default", "AI"]}))
+              elif sel.endswith("@Default"):
+                  print(json.dumps({"ok": True, "selector": sel, "profile": "Default", "profiles": ["Default", "AI"]}))
+              else:
+                  print(json.dumps({"ok": False, "profile": sel.split("@", 1)[-1], "error": {"message": "PROFILE_NOT_FOUND"}}))
+          else:
+              print(json.dumps({"cmd": cmd, "selector": sel}))
+          MOCK
+          chmod +x "$TMPDIR/mock-cli"
+
+          # 1. --help returns 0 without invoking CLI
+          BROWSER_CLI="$TMPDIR/mock-cli" ./scripts/browser-profile-wrapper.sh --help >/dev/null
+
+          # 2. Missing profile exits 69 (never falls back to Default)
+          set +e
+          BROWSER_CLI="$TMPDIR/mock-cli" AI_BROWSER_PROFILE=NonExistent ./scripts/browser-profile-wrapper.sh diagnose >/dev/null 2>&1
+          RC=$?
+          set -e
+          test "$RC" -eq 69
+
+          # 3. Preset @NonExistent (ok:false echoed profile) exits 69
+          set +e
+          BROWSER_CLI="$TMPDIR/mock-cli" TABBIT_PLAYWRIGHT_INSTANCE="0123456789ABCDEF@NonExistent" ./scripts/browser-profile-wrapper.sh --profile NonExistent diagnose >/dev/null 2>&1
+          RC=$?
+          set -e
+          test "$RC" -eq 69
+
+          # 4. Explicit --profile AI overrides preset @Default
+          OUT="$(BROWSER_CLI="$TMPDIR/mock-cli" TABBIT_PLAYWRIGHT_INSTANCE="0123456789ABCDEF@Default" ./scripts/browser-profile-wrapper.sh --profile AI nodejs)"
+          echo "$OUT" | grep -q '"selector": "0123456789ABCDEF@AI"'
+          echo "MOCK_WRAPPER_TESTS_OK"

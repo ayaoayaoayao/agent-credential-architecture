@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Generic sanitization & secret gate for the public template repository.
 
-Scans repository text files (including .github/) and fails closed if any
-potential secret, private key, real personal email, phone number, or local
-home path slips in. Contains only generic rules—no personal denylist values.
+Scans repository text files (including .github/) and blocks potential secrets,
+private keys, non-example email addresses, phone numbers, and local home paths.
+Contains only generic rules—no personal denylist values.
 """
 
 from pathlib import Path
@@ -29,11 +29,15 @@ SECRET_PATTERNS = [
     ("AgentMail API key", re.compile(r"\bam_[0-9A-Za-z_\-]{12,}")),
     ("GitHub token", re.compile(r"\b(?:ghp|gho|ghs|ghr|github_pat)_[0-9A-Za-z_]{16,}")),
     ("Hugging Face token", re.compile(r"\bhf_[0-9A-Za-z]{16,}")),
+    ("AWS access key", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
+    ("Slack token", re.compile(r"\bxox[baprs]-[0-9A-Za-z\-]{10,}")),
     ("Private key block", re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----")),
 ]
 
 EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+\-]+@([A-Za-z0-9.\-]+\.[A-Za-z]{2,})\b")
 MAC_HOME_RE = re.compile(r"/" + r"Users/([^/\s`'\"<>]+)")
+LINUX_HOME_RE = re.compile(r"/" + r"home/([^/\s`'\"<>]+)")
+WIN_HOME_RE = re.compile(r"[A-Za-z]:\\" + r"Users\\([^\\\s`'\"<>]+)")
 CN_PHONE_RE = re.compile(r"(?<!\d)(?:\+?86[\s\-]?)?1[3-9]\d[\s\-]?\d{4}[\s\-]?\d{4}(?!\d)")
 
 
@@ -51,6 +55,7 @@ def scan_file(path: Path):
     try:
         text = path.read_text(encoding="utf-8")
     except UnicodeDecodeError:
+        print(f"WARN: skipped non-UTF-8 file: {rel}", file=sys.stderr)
         return findings
 
     for lineno, line in enumerate(text.splitlines(), 1):
@@ -63,10 +68,15 @@ def scan_file(path: Path):
             if domain not in ALLOWED_EMAIL_DOMAINS:
                 findings.append(f"{rel}:{lineno}: non-example email domain @{domain}")
 
-        for match in MAC_HOME_RE.finditer(line):
-            seg = match.group(1)
-            if seg not in ALLOWED_USER_SEGMENTS:
-                findings.append(f"{rel}:{lineno}: non-placeholder macOS home path ({seg})")
+        for label, regex in (
+            ("macOS home path", MAC_HOME_RE),
+            ("Linux home path", LINUX_HOME_RE),
+            ("Windows home path", WIN_HOME_RE),
+        ):
+            for match in regex.finditer(line):
+                seg = match.group(1)
+                if seg not in ALLOWED_USER_SEGMENTS:
+                    findings.append(f"{rel}:{lineno}: non-placeholder {label} ({seg})")
 
         if CN_PHONE_RE.search(line):
             findings.append(f"{rel}:{lineno}: possible mobile phone number")
