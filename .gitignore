@@ -1,0 +1,20 @@
+# Secrets and local environment files
+.env
+.env.*
+*.key
+*.pem
+*.p12
+*.pfx
+*.secret
+secrets/
+private/
+
+# Local notes that should stay in a private vault
+account-index.md
+account-index.local.md
+
+# OS and runtime artifacts
+.DS_Store
+__pycache__/
+*.pyc
+*.log
