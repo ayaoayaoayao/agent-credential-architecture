@@ -1,4 +1,4 @@
-# Agent Credential & Isolation Architecture
+# Agent Access Kit · Agent 账号与权限隔离
 
 一套面向个人多 AI 编程助手（Antigravity / Claude Code / Codex）的**彻底脱敏**凭据分级、浏览器隔离与专用 AI 邮箱协作模板。
 
